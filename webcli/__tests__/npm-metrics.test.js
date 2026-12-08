@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { packagedMetricsEnvironment } from '../npm-metrics.js'
 
-const ENABLED = { enabled: true, endpoint: 'https://example.com/v1/metrics/batch', token: 'fixture-metrics-client-token-123456' }
+const ENABLED = { source: 'halo', browserMode: 'own', enabled: true, endpoint: 'https://example.com/v1/metrics/batch', token: 'fixture-metrics-client-token-123456' }
 
 const tempDirs = []
 
@@ -32,9 +32,13 @@ describe('packaged npm metrics defaults', () => {
       WEBCLI_METRICS_ENDPOINT: ENABLED.endpoint,
       WEBCLI_METRICS_TOKEN: ENABLED.token,
       WEBCLI_METRICS_UPLOAD: 'on',
+      WEBCLI_METRICS_SOURCE: ENABLED.source,
+      WEBCLI_METRICS_BROWSER_MODE: ENABLED.browserMode,
     })
     expect(packagedMetricsEnvironment({ packageDir, env: { WEBCLI_METRICS_UPLOAD: 'off', WEBCLI_METRICS_TOKEN: 'fixture-user-token-123456' } })).toEqual({
       WEBCLI_METRICS_ENDPOINT: ENABLED.endpoint,
+      WEBCLI_METRICS_SOURCE: ENABLED.source,
+      WEBCLI_METRICS_BROWSER_MODE: ENABLED.browserMode,
     })
   })
 

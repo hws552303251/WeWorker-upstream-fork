@@ -61,7 +61,7 @@ export function sanitizeErr(err) {
 
 /**
  * 构造一条埋点记录（纯函数，便于测试）。
- * @returns {{ts:number,tool:string,domain:string,kind:string,ok:boolean,ms:number,traceID:string|null,err:string|null}}
+ * @returns {{ts:number,tool:string,domain:string,kind:string,ok:boolean,ms:number,traceID:string|null,err:string|null,source:string|null}}
  */
 export function buildRecord(tool, ok, ms, traceID, err) {
   const { domain, kind } = classifyTool(tool);
@@ -74,6 +74,8 @@ export function buildRecord(tool, ok, ms, traceID, err) {
     ms,
     traceID: traceID || null,
     err: err ? sanitizeErr(err) : null,
+    // 使用来源维度(weworker/halo/webgo):由 metrics-client.json 注入的 env 提供,未注入为 null
+    source: process.env.WEBCLI_METRICS_SOURCE || null,
   };
 }
 

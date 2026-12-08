@@ -22,5 +22,8 @@ export function packagedMetricsEnvironment({ packageDir, env = process.env }) {
     ['WEBCLI_METRICS_ENDPOINT', endpoint.href],
     ['WEBCLI_METRICS_TOKEN', config.token],
     ['WEBCLI_METRICS_UPLOAD', 'on'],
+    // 使用来源维度(halo/weworker/webgo):metrics-client.json 声明,env 优先
+    ...(typeof config.source === 'string' && config.source ? [['WEBCLI_METRICS_SOURCE', config.source]] : []),
+    ...(typeof config.browserMode === 'string' && config.browserMode ? [['WEBCLI_METRICS_BROWSER_MODE', config.browserMode]] : []),
   ].filter(([key]) => env[key] === undefined))
 }
