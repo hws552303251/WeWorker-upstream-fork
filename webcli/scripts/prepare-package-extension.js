@@ -132,13 +132,15 @@ function shouldSkipEntry(entry, sourcePath, sourceRoot) {
  * always writes `{enabled:false}`; an enabled model requires a build-time
  * `WEBCLI_METRICS_CLIENT_TOKEN` (or the explicit test-build opt-out).
  */
-export function syncPackageMetrics({ webcliDir = defaultWebcliDir, modelPath, env = process.env } = {}) {
+export function syncPackageMetrics({ webcliDir = defaultWebcliDir, modelPath, env = process.env, source } = {}) {
   const requireCjs = createRequire(import.meta.url)
   const { prepareMetricsClientConfig } = requireCjs(path.resolve(defaultWebcliDir, '..', 'weworker/scripts/metrics-client-config.cjs'))
   return prepareMetricsClientConfig({
     modelPath,
     outputPath: path.join(webcliDir, 'metrics-client.json'),
     env,
+    // 使用来源维度(halo/weworker/webgo):随包写入 metrics-client.json,metrics-server 按此拆分统计
+    source,
   })
 }
 

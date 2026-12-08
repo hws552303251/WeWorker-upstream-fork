@@ -8,7 +8,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 /** 入库白名单字段（每条记录只保留这些，多余字段一律丢弃，防止 args/result 混入） */
-export const RECORD_FIELDS = ["ts", "tool", "domain", "kind", "ok", "ms", "traceID", "err"];
+export const RECORD_FIELDS = ["ts", "tool", "domain", "kind", "ok", "ms", "traceID", "err", "source"];
 
 export function openDb(file = "metrics.db") {
   const db = new DatabaseSync(file);
@@ -36,6 +36,8 @@ export function openDb(file = "metrics.db") {
     CREATE INDEX IF NOT EXISTS idx_visits_day ON visits(day);
     CREATE INDEX IF NOT EXISTS idx_visits_ts  ON visits(ts);
   `);
+  // 存量库补列:source 是使用来源维度(weworker/halo/webgo),老库没有该列,ALTER 幂等补齐
+  try { db.exec("ALTER TABLE metrics ADD COLUMN source TEXT"); } catch { /* 列已存在 */ }
   return db;
 }
 
@@ -126,15 +128,16 @@ export function insertBatch(db, body) {
   const stmt = db.prepare(`
     INSERT OR IGNORE INTO metrics
       (client_id, user, webcli_version, os, ts, recv_ts,
-       tool, domain, kind, ok, ms, trace_id, err)
+       tool, domain, kind, ok, ms, trace_id, err, source)
     VALUES
-      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const recvTs = Date.now();
   const clientId = typeof body.clientId === "string" ? body.clientId.slice(0, 64) : null;
   const user = typeof body.user === "string" ? body.user.slice(0, 128) : null;
   const ver = typeof body.webcliVersion === "string" ? body.webcliVersion.slice(0, 32) : null;
   const os = typeof body.os === "string" ? body.os.slice(0, 32) : null;
+  const source = typeof body.source === "string" ? body.source.slice(0, 32) : null;
 
   let accepted = 0;
   let skipped = 0;
@@ -152,7 +155,8 @@ export function insertBatch(db, body) {
         rec.ok ? 1 : 0,
         typeof rec.ms === "number" ? rec.ms : null,
         rec.traceID ?? null,
-        rec.err != null ? String(rec.err).slice(0, 200) : null
+        rec.err != null ? String(rec.err).slice(0, 200) : null,
+        rec.source ?? null
       );
       if (res.changes > 0) accepted++;
       else skipped++; // 去重命中
@@ -205,6 +209,7 @@ export function queryStats(db, { by = "domain", since = "30d", from = null, to =
   if (by === "errdetail") return queryByErrDetail(db, { since, from, to, kind, top });
   if (by === "user") return queryByUser(db, { since, from, to, kind, top });
   if (by === "active") return queryActiveUsers(db, { since, from, to, kind });
+  if (by === "source") return queryBySource(db, { since, from, to, top });
 
   // 路由决策埋点：route_* 事件聚合（命中率 + 分 kind 延迟），结构不同于单维聚合
   if (by === "route") return queryRouteStats(db, { since, from, to });
@@ -248,6 +253,29 @@ export function queryStats(db, { by = "domain", since = "30d", from = null, to =
   const totalCalls = result.reduce((s, r) => s + r.calls, 0);
   const sliced = top ? result.slice(0, top) : result;
   return { rows: sliced, totalCalls };
+}
+
+/**
+ * 使用来源聚合（by=source）：按 source（weworker/halo/webgo/…）分组调用量与成功率。
+ * 空来源归 (unknown)（桌面端历史记录无此字段）。返回 {rows:[{key,calls,okRate}], totalCalls}。
+ */
+function queryBySource(db, { since = "30d", from = null, to = null, top = null } = {}) {
+  const { start, end } = resolveWindow({ since, from, to });
+  const params = [];
+  const where = windowSql(start, end, params);
+  const rows = db
+    .prepare(
+      `SELECT COALESCE(NULLIF(source, ''), '(unknown)') AS key,
+              COUNT(*) AS calls,
+              CAST(ROUND(100.0 * SUM(ok) / COUNT(*), 1) AS REAL) AS okRate
+       FROM metrics
+       WHERE ${where}
+       GROUP BY key
+       ORDER BY calls DESC`
+    )
+    .all(...params);
+  const totalCalls = rows.reduce((s, r) => s + r.calls, 0);
+  return { rows: top ? rows.slice(0, top) : rows, totalCalls };
 }
 
 /**
